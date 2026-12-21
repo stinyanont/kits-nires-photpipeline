@@ -1,4 +1,4 @@
-import os, glob, copy
+import os, glob, copy, sys
 
 import astropy.stats
 import numpy as np
@@ -27,6 +27,8 @@ from astropy.visualization.mpl_normalize import ImageNormalize
 from astroquery.vizier import Vizier
 from tqdm import tqdm
 from copy import deepcopy
+
+from Fix_NIRES_WCS import fix_NIRES_WCS
 
 # We will divide by zero. Shoot me.
 np.seterr(divide='ignore')
@@ -105,44 +107,6 @@ def makeBackground(image_cube):
     """
 
 
-def fix_NIRES_WCS(header):
-    """
-    Fix NIRES SVC WCS header. The WCS header provided with NIRES SVC data
-    does NOT take the PA into account. We fix this by rotating the CD matrix
-    by 180 - PA degrees.
-
-    Input: original header
-    Output: FITS header with the CD matrix fixed
-    """
-
-    # if header['TARGNAME'] == '2023fyq':
-    #     header['ROTDEST'] = 58
-    #     header['PA'] = 58
-
-    PA = header['ROTDEST']  # PA of vertical axis of the image
-
-    # Hack fix for 2023fyq
-    # if header['TARGNAME'] == '2023fyq':
-    #     PA = 58.0
-    #     header['PA'] = 58
-
-    # load up the original CD
-    original_CD = np.array([[header['CD1_1'], header['CD1_2']],
-                            [header['CD2_1'], header['CD2_2']]])
-    theta = np.radians(180 - PA)
-    rotation_matrix = np.array([[np.cos(theta), -np.sin(theta)], \
-                                [np.sin(theta), np.cos(theta)]])
-
-    new_CD = np.matmul(rotation_matrix, original_CD)
-
-    header['CD1_1'] = new_CD[0, 0]
-    header['CD1_2'] = new_CD[0, 1]
-    header['CD2_1'] = new_CD[1, 0]
-    header['CD2_2'] = new_CD[1, 1]
-
-    return header
-
-
 def reduceNight(directory, write_flat=True, write_bkg=True,
                 write_flatten=True, write_bkg_sub=True,
                 verbose=True, alignment_method='image_registration'):
@@ -162,18 +126,18 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
     """
     # Create subdirectories to write output files
 
-    if not os.path.exists(f'data/{directory}/flat/'):
-        os.mkdir(f'data/{directory}/flat/')
-    if not os.path.exists(f'data/{directory}/redux/'):
-        os.mkdir(f'data/{directory}/redux/')
-    if not os.path.exists(f'data/{directory}/redux/combined/'):
-        os.mkdir(f'data/{directory}/redux/combined/')
-    if not os.path.exists(f'data/{directory}/redux/fixed_astrometry/'):
-        os.mkdir(f'data/{directory}/redux/fixed_astrometry/')
-    if not os.path.exists(f'data/{directory}/redux/background/'):
-        os.mkdir(f'data/{directory}/redux/background/')
+    if not os.path.exists(f'{directory}/flat/'):
+        os.mkdir(f'{directory}/flat/')
+    if not os.path.exists(f'{directory}/redux/'):
+        os.mkdir(f'{directory}/redux/')
+    if not os.path.exists(f'{directory}/redux/combined/'):
+        os.mkdir(f'{directory}/redux/combined/')
+    if not os.path.exists(f'{directory}/redux/fixed_astrometry/'):
+        os.mkdir(f'{directory}/redux/fixed_astrometry/')
+    if not os.path.exists(f'{directory}/redux/background/'):
+        os.mkdir(f'{directory}/redux/background/')
 
-        # Find all NIRES files
+        # Find all NIRES imager files
     file_list = glob.glob('data/' + directory + '/v*fits*')
     file_list.sort()
     file_list = np.array(file_list)
@@ -198,15 +162,11 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
             img = hdu[0].data
         target = head['TARGNAME']
         all_imgs.append(img)
-        all_heads.append(fix_NIRES_WCS(head))
+        all_heads.append(fix_NIRES_WCS(head)) #This fixes the WCS header
         all_targets.append(target)
     all_targets = np.array(all_targets)
     all_imgs = np.array(all_imgs)
 
-    # ##FIX WCS FOR ALL HEADERS
-    # all_heads = copy.deepcopy(old_all_heads)
-    # for ind in range(len(all_heads)):
-    #     all_heads[ind] = fix_NIRES_WCS(old_all_heads[ind])
 
     ########################################FLAT FIELDING######################################################
     # Call a function to make flat frame
@@ -254,18 +214,22 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
     # targets_to_process = ['2024gqd']
 
     for target in np.unique(all_targets):
-        if target not in targets_to_process or '_S1' in target or '202' not in target:
+        if target not in targets_to_process or '_S1' in target or \
+                '_S2' in target or '_S3' in target or \
+                '202' not in target: #Update this to be more general. Also S2, S3.
             continue  # as in quit the loop and continue
         print("Processing ", target)
         target_inds = all_targets == target
         if f'{target}_S1' in np.unique(all_targets):
-            extra_target_inds = all_targets == f'{target}_S1'
+            extra_target_inds = (all_targets == f'{target}_S1') or \
+                                (all_targets == f'{target}_S2') or \
+                                (all_targets == f'{target}_S3')
             target_inds = target_inds + extra_target_inds
         start, stop = np.where(target_inds)[0][0], np.where(target_inds)[0][-1]
-        # Just for fyq!!!---------------
-        if target == '2023fyq' and directory == '20230729':
-            start = start + 6
-            target_inds[:7] = False
+        # # Just for fyq!!!---------------
+        # if target == '2023fyq' and directory == '20230729':
+        #     start = start + 6
+        #     target_inds[:7] = False
         target_imgs = all_imgs[target_inds, ...]
         # for i in range(target_imgs.shape[0]):
         #     mean, med, std = sigma_clipped_stats(target_imgs[i])
@@ -284,7 +248,7 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
             targets = np.delete(targets, bad, axis=0)
             for ind in bad:
                 del target_heads[ind]
-        S1_targets = np.array(['_S1' in targ for targ in targets])
+        S1_targets = np.array(['_S' in targ for targ in targets]) #Cover S1,S2,S3
         fns = file_list[target_inds]
         # If there's only one file, skip
         if target_imgs.shape[0] < 2:
@@ -306,7 +270,7 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
         targ_coord = SkyCoord(f'{target_heads[0]["TARGRA"]} {target_heads[0]["TARGDEC"]}', unit=(u.deg, u.deg))
 
         phot_imgs = target_imgs[(offsets == 0) & ~S1_targets]  # Only use images where source is not on slit for photometry
-        # phot_imgs = target_imgs[:2, ...]
+        # update this to use the source position instead of offsets. Target on slit can have nonzero offsets if we forget to mark base.
 
         # Measure median pixel value across image for background scale
         background_scales = []
@@ -317,23 +281,27 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
         background_scales = np.array(background_scales)
         #     ratios = background_scales / np.nanmedian(background_scales)
         ###########################CHOICE TO COMBINE TO GET BKG IMAGE
-        bg = np.median(phot_imgs, axis=0)
+        #Use sig clip if there are more than 5 images, otherwise median
+        if len(all_imgs) > 5:
+            _,comb_bg,_ = sigma_clipped_stats(all_imgs, axis = 0, sigma = 5)
+        else:
+            comb_bg = np.median(all_imgs, axis=0)
         #     print(len(phot_imgs))
         #     _,bg,_ = sigma_clipped_stats(phot_imgs, axis = 0, sigma = 5)
-        #     _,bg,_ = sigma_clipped_stats(all_imgs, axis = 0, sigma = 5)
+        
         #     bg = np.min(all_imgs,axis = 0)
-        ratios = background_scales / np.nanmedian(bg)
+        ratios = background_scales / np.nanmedian(comb_bg)
         #     print(ratios.shape)
         # bg = np.nanmedian(astropy.stats.sigma_clip(target_imgs, axis=None, sigma_upper=3, sigma_lower=10), axis=0)
 
         # Write the backgrond frame is requested
         if write_bkg:
             hdu = fits.open(fns[0])
-            hdu[0].data = bg
+            hdu[0].data = comb_bg
             hdu[0].header['HISTORY'] = 'Background frame'  # write more info here
             hdu.writeto(f'data/{directory}/redux/background/{target}_bkg.fits', overwrite=True)
-        bg = bg[None, ...] * ratios[:, None, None]
-        target_imgs -= bg
+        comb_bg = comb_bg[None, ...] * ratios[:, None, None]
+        target_imgs -= comb_bg
 
         # Write the background subtracted science image if requested
         if write_bkg_sub:
@@ -974,6 +942,6 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
         # plt.scatter(targ_coord.ra, targ_coord.dec, transform=ax.get_transform('world'), facecolors='none',
         #             edgecolors='r')
         # plt.show()
-
-
-reduceNight('20240426', write_flat=False, write_flatten=False, write_bkg=False, write_bkg_sub=False)
+if __name__ == "__main__":
+    #reduce current path.
+    reduceNight('.', write_flat=True, write_flatten=True, write_bkg=True, write_bkg_sub=True)
