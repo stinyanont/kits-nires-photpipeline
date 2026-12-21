@@ -138,7 +138,7 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
         os.mkdir(f'{directory}/redux/background/')
 
         # Find all NIRES imager files
-    file_list = glob.glob('data/' + directory + '/v*fits*')
+    file_list = glob.glob(directory + '/v*fits*')
     file_list.sort()
     file_list = np.array(file_list)
     if len(file_list) == 0:
@@ -171,7 +171,7 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
     ########################################FLAT FIELDING######################################################
     # Call a function to make flat frame
     if write_flat:
-        flat, bpm = makeFlat(all_imgs, all_heads, write_flat_name=f'data/{directory}/flat/{directory}_flat.fits')
+        flat, bpm = makeFlat(all_imgs, all_heads, write_flat_name=f'{directory}/flat/{directory}_flat.fits')
     else:
         flat, bpm = makeFlat(all_imgs, all_heads, write_flat_name=None)
 
@@ -181,7 +181,7 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
     # Write flatted files if requested
     if write_flatten:
         for i, file in enumerate(file_list):
-            out_name = f'data/{directory}/redux/flatten_' + file.split('/')[-1]
+            out_name = f'{directory}/redux/flatten_' + file.split('/')[-1]
             #     print(out_name)
             hdu = fits.open(file)
             hdu[0].data = all_imgs[i]
@@ -299,7 +299,7 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
             hdu = fits.open(fns[0])
             hdu[0].data = comb_bg
             hdu[0].header['HISTORY'] = 'Background frame'  # write more info here
-            hdu.writeto(f'data/{directory}/redux/background/{target}_bkg.fits', overwrite=True)
+            hdu.writeto(f'{directory}/redux/background/{target}_bkg.fits', overwrite=True)
         comb_bg = comb_bg[None, ...] * ratios[:, None, None]
         target_imgs -= comb_bg
 
@@ -312,7 +312,7 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
                 new_header['HISTORY'] = 'Background subtracted'  # write more info here
                 hdu[0].header['HISTORY'] = new_header  # write more info here
                 outname = fns[i].split('/')[-1]
-                hdu.writeto(f'data/{directory}/redux/bkg_sub_{outname}', overwrite=True)
+                hdu.writeto(f'{directory}/redux/bkg_sub_{outname}', overwrite=True)
 
         # #############combine image###############
 
@@ -629,7 +629,7 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
         for i in range(phot_imgs.shape[0]):
             driz = Drizzle(outwcs=WCS(target_heads[i]))
             driz.add_image(target_imgs[i], WCS(target_heads[i]))
-            driz.write(f'data/{directory}/redux/{target}_{i}.fits.gz')
+            driz.write(f'{directory}/redux/{target}_{i}.fits.gz')
         # Combine images
         wcs = WCS(target_heads[0])
         driz = Drizzle(outwcs=wcs)
@@ -662,7 +662,7 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
         for i in range(phot_imgs.shape[0]):
             driz.add_image(target_imgs[i], WCS(target_heads[i]))
 
-        driz.write(f'data/{directory}/redux/combined/{target}.fits.gz')
+        driz.write(f'{directory}/redux/combined/{target}.fits.gz')
 
         # fig = plt.figure(figsize=(10, 10))
         # plt.imshow(driz.outsci, origin='lower', vmin=mean-8*std, vmax=mean+90*std)
@@ -682,7 +682,7 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
 
         # Fine adjustment of WCS
         #try:
-        stack = fits.open(f'data/{directory}/redux/combined/{target}.fits.gz')
+        stack = fits.open(f'{directory}/redux/combined/{target}.fits.gz')
         stacked_img = stack[1].data
 
         Vizier.ROW_LIMIT = -1
@@ -782,13 +782,13 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
             for j in new_header:
                 ext.header[j] = new_header[j]
 
-        stack.writeto(f'data/{directory}/redux/fixed_astrometry/{target}.fits.gz', overwrite=True)
+        stack.writeto(f'{directory}/redux/fixed_astrometry/{target}.fits.gz', overwrite=True)
         # except:
         #     print('Error doing astrometry, continuing to next source')
         #     plt.close('all')
         #     continue
 
-        final_im = fits.open(f'data/{directory}/redux/fixed_astrometry/{target}.fits.gz')
+        final_im = fits.open(f'{directory}/redux/fixed_astrometry/{target}.fits.gz')
 
         fig = plt.figure(figsize=(10, 10))
         ax = plt.subplot(projection=new_wcs)
