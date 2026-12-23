@@ -43,19 +43,49 @@ def fix_NIRES_WCS(header, verbose = False):
     ####Right now just use measured value from data. 
     ####Figure out how to get this from the pointing origin specified in mm
     if verbose: print('PA = %d, PO is %s'%(PA, header['PONAME']))
+
+    #Trying to figure out XYPIX from the published offsets in mm. Failed. 
+    # pix = 18.5 #micron
+    # refpix    = np.array([512,512])
+    # REF       = np.array([ 0.1674, -0.0071])
+    # NIRES     = np.array([ 0.00065, 0.0016])
+    # SLIT_IMAG = np.array([-0.0069, 0.0016])
+    # REFSLIT   = np.array([0.00175, 0.00077])
+    # IMAG      = np.array([-0.0357, 0.00146 ])
+    # MIRA      = np.array([-0.02116, 0.02273 ])
+
+    # cr_dict = { 'REF':      refpix + REF      /(pix*10**-6),
+    #             'NIRES':    refpix + NIRES    /(pix*10**-6),
+    #             'SLIT_IMAG':refpix + SLIT_IMAG/(pix*10**-6),
+    #             'REFSLIT':  refpix + REFSLIT  /(pix*10**-6),
+    #             'IMAG':     refpix + IMAG     /(pix*10**-6),
+    #             'MIRA':     refpix + MIRA    /(pix*10**-6)}
+    # print(cr_dict)
+
+
     if 'IMAG' in header['PONAME']:
         # print('IMAG PO')
         header['CRPIX1'] = 482.4
         header['CRPIX2'] = 454.5
-        # if verbose:
-        #     print('PA = %d, PO is %s'%(PA, 'IMAG'))
+        if verbose:
+            print('PA = %d, PO is %s'%(PA, header['PONAME']))
     elif 'NIRES' in header['PONAME']:
         # print("NIRES PO")
         header['CRPIX1'] = 84.28
         header['CRPIX2'] = 450.16
-        # if verbose:
-        #     print('PA = %d, PO is %s'%(PA, 'NIRES'))    
+        if verbose:
+            print('PA = %d, PO is %s'%(PA, header['PONAME']))  
+    elif 'Slit_imag' in header['PONAME']:
+        header['CRPIX1'] = 172.0
+        header['CRPIX2'] = 473.0
+        if verbose:
+            print('PA = %d, PO is %s'%(PA, header['PONAME'])) 
+    else:
+        print("Trouble")
+    print("TEST")
+    print(header['CRPIX1'], header['CRPIX2'])
     return header
+
 
 def fixWCS(path, suffix = 'fixedWCS'):
     """

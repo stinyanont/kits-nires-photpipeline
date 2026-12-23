@@ -163,7 +163,7 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
             img = hdu[0].data
         target = head['TARGNAME']
         all_imgs.append(img)
-        all_heads.append(fix_NIRES_WCS(head)) #This fixes the WCS header
+        all_heads.append(fix_NIRES_WCS(head, verbose = True)) #This fixes the WCS header
         all_targets.append(target)
     all_targets = np.array(all_targets)
     all_imgs = np.array(all_imgs)
