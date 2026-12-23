@@ -240,14 +240,16 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
         # target_imgs = target_imgs[2:, ...]
         target_heads = all_heads[start: stop + 1]
         targets = all_targets[target_inds]
-        bad = input('Are there any bad images you want to drop?: ')
-        bad = np.array(bad.split()).astype(int)
-        if len(bad) > 0:
-            bad = np.sort(bad)[::-1]
-            target_imgs = np.delete(target_imgs, bad, axis=0)
-            targets = np.delete(targets, bad, axis=0)
-            for ind in bad:
-                del target_heads[ind]
+
+        #Deprecate this option. If you want to drop, move the images out of the path. 
+        # bad = input('Are there any bad images you want to drop?: ')
+        # bad = np.array(bad.split()).astype(int)
+        # if len(bad) > 0:
+        #     bad = np.sort(bad)[::-1]
+        #     target_imgs = np.delete(target_imgs, bad, axis=0)
+        #     targets = np.delete(targets, bad, axis=0)
+        #     for ind in bad:
+        #         del target_heads[ind]
         S1_targets = np.array(['_S' in targ for targ in targets]) #Cover S1,S2,S3
         fns = file_list[target_inds]
         # If there's only one file, skip
