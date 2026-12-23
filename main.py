@@ -156,6 +156,7 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
     all_heads = []
 
     # Reading in all files for  night
+    print("Reading in files.")
     for i, file in tqdm(enumerate(file_list), total=len(file_list)):
         with fits.open(file) as hdu:
             head = hdu[0].header
@@ -169,9 +170,10 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
 
 
     ########################################FLAT FIELDING######################################################
+    print("Making flat field image.")
     # Call a function to make flat frame
     if write_flat:
-        flat, bpm = makeFlat(all_imgs, all_heads, write_flat_name=f'{directory}/flat/{directory}_flat.fits')
+        flat, bpm = makeFlat(all_imgs, all_heads, write_flat_name=f'{directory}/flat/master_flat.fits')
     else:
         flat, bpm = makeFlat(all_imgs, all_heads, write_flat_name=None)
 
