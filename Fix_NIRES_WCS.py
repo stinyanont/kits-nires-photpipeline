@@ -82,8 +82,8 @@ def fix_NIRES_WCS(header, verbose = False):
             print('PA = %d, PO is %s'%(PA, header['PONAME'])) 
     else:
         print("Trouble")
-    print("TEST")
-    print(header['CRPIX1'], header['CRPIX2'])
+    # print("TEST")
+    # print(header['CRPIX1'], header['CRPIX2'])
     return header
 
 
