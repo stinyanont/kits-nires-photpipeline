@@ -183,7 +183,9 @@ def fineAlignment(coarse_aligned, target_heads, bpm, corr_size = 100, source_sel
 
 def reduceNight(directory, write_flat=True, write_bkg=True,
                 write_flatten=True, write_bkg_sub=True,
-                verbose=True, alignment_method='image_registration', select_fine_alignment_sources = True):
+                verbose=True, alignment_method='image_registration', 
+                select_fine_alignment_sources = True,
+                specific_targets = []):
     """
     This is the main function used to reduce an entire night of data.
     Input:
@@ -244,12 +246,18 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
 
 
     ########################################FLAT FIELDING######################################################
-    print("Making flat field image.")
-    # Call a function to make flat frame
-    if write_flat:
-        flat, bpm = makeFlat(all_imgs, all_heads, write_flat_name=f'{directory}/flat/master_flat.fits')
+    print("Checking flat field image.")
+    if os.path.isfile('{directory}/flat/master_flat.fits'):
+        print("Using existing flat.")
+        flathdu = fits.open('{directory}/flat/master_flat.fits')
+        flat, bpm = flathdu[0].data, flathdu[1].data
     else:
-        flat, bpm = makeFlat(all_imgs, all_heads, write_flat_name=None)
+        print("Making flat field image.")
+        # Call a function to make flat frame
+        if write_flat:
+            flat, bpm = makeFlat(all_imgs, all_heads, write_flat_name=f'{directory}/flat/master_flat.fits')
+        else:
+            flat, bpm = makeFlat(all_imgs, all_heads, write_flat_name=None)
 
     # Flatten all images
     all_imgs /= flat[None, ...]
@@ -288,11 +296,16 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
         print(targets_to_process)
 
     # targets_to_process = ['2024gqd']
-
+    if len(specific_targets) > 0:
+        print('List of specific targets provided: ') 
+        print(specific_targets)
+        print('Only process these targets, which have data: ')
+        all_targets = list(set(all_targets)&set(specific_targets))
+        print(all_targets) 
     for target in np.unique(all_targets):
         if target not in targets_to_process or '_S1' in target or \
                 '_S2' in target or '_S3' in target or \
-                '202' not in target: #Update this to be more general. Also S2, S3.
+                '202' not in target: 
             continue  # as in quit the loop and continue
         print("Processing ", target)
         target_inds = all_targets == target
@@ -995,4 +1008,5 @@ def runPhotNight(directory):
         # plt.show()
 if __name__ == "__main__":
     #reduce current path.
-    reduceNight('.', write_flat=True, write_flatten=True, write_bkg=True, write_bkg_sub=True, select_fine_alignment_sources = True)
+    reduceNight('.', write_flat=True, write_flatten=True, write_bkg=True, write_bkg_sub=True, \
+        select_fine_alignment_sources = True, specific_targets = ['2024drv', '2024iqx'])
