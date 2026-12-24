@@ -6,7 +6,7 @@ import matplotlib.pyplot as plt
 import matplotlib as mpl
 import scipy
 import image_registration
-import cv2
+import cv2, pdb
 
 mpl.use('macosx')
 from astropy.io import fits
@@ -121,6 +121,8 @@ def fineAlignment(coarse_aligned, target_heads, bpm, corr_size = 100, source_sel
     """
     align_images = coarse_aligned.copy()
     align_images[align_images < 0] = 0
+
+    # pdb.set_trace()
 
     mean, median, std = sigma_clipped_stats(coarse_aligned[0][~bpm])
     # use bpm here
@@ -247,10 +249,11 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
 
     ########################################FLAT FIELDING######################################################
     print("Checking flat field image.")
-    if os.path.isfile('{directory}/flat/master_flat.fits'):
+    if os.path.isfile(f'{directory}/flat/master_flat.fits'):
         print("Using existing flat.")
-        flathdu = fits.open('{directory}/flat/master_flat.fits')
+        flathdu = fits.open(f'{directory}/flat/master_flat.fits')
         flat, bpm = flathdu[0].data, flathdu[1].data
+        bpm = bpm.astype(bool)
     else:
         print("Making flat field image.")
         # Call a function to make flat frame
@@ -285,7 +288,13 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
     # all_pdist = []
     # all_dist_id = []
     # all_sources = []
-    targets_to_process = [x for x in np.unique(all_targets) if
+    if len(specific_targets) > 0:
+        print('List of specific targets provided: ') 
+        print(specific_targets)
+        print('Only process these targets, which have data: ')
+        targets_to_process = list(set(all_targets)&set(specific_targets))
+    else: #everything that's not HIP stars
+        targets_to_process = [x for x in np.unique(all_targets) if
                           not x.startswith('HIP')]  # Can change this to only process some targets
 
     if verbose:
@@ -296,12 +305,7 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
         print(targets_to_process)
 
     # targets_to_process = ['2024gqd']
-    if len(specific_targets) > 0:
-        print('List of specific targets provided: ') 
-        print(specific_targets)
-        print('Only process these targets, which have data: ')
-        all_targets = list(set(all_targets)&set(specific_targets))
-        print(all_targets) 
+            
     for target in np.unique(all_targets):
         if target not in targets_to_process or '_S1' in target or \
                 '_S2' in target or '_S3' in target or \
@@ -309,12 +313,13 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
             continue  # as in quit the loop and continue
         print("Processing ", target)
         target_inds = all_targets == target
-        if f'{target}_S1' in np.unique(all_targets):
+        if f'{target}_S' in np.unique(all_targets):
             extra_target_inds = (all_targets == f'{target}_S1') or \
                                 (all_targets == f'{target}_S2') or \
                                 (all_targets == f'{target}_S3')
             target_inds = target_inds + extra_target_inds
         start, stop = np.where(target_inds)[0][0], np.where(target_inds)[0][-1]
+        # print(start, stop)
         # # Just for fyq!!!---------------
         # if target == '2023fyq' and directory == '20230729':
         #     start = start + 6
@@ -478,7 +483,8 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
         # ##########FINE ALIGNMENT FROM OLD SCRIPT###################
         print("Fine Alignment.")
         #This step updates the wcs using image registration package to find fine offsets. 
-        target_heads = fineAlignment(coarse_aligned, target_heads, bpm,  source_select = select_fine_alignment_sources)
+        target_heads = fineAlignment(coarse_aligned, target_heads, bpm,corr_size = 50 ,plot = True,\
+          source_select = select_fine_alignment_sources)
 
         # if alignment_method == 'image_registration':
             # Align images using image_registration package around bright source
@@ -1009,4 +1015,6 @@ def runPhotNight(directory):
 if __name__ == "__main__":
     #reduce current path.
     reduceNight('.', write_flat=True, write_flatten=True, write_bkg=True, write_bkg_sub=True, \
-        select_fine_alignment_sources = True, specific_targets = ['2024drv', '2024iqx'])
+        select_fine_alignment_sources = True, specific_targets = ['2024drv'])
+    # reduceNight('.', write_flat=True, write_flatten=True, write_bkg=True, write_bkg_sub=True, \
+        # select_fine_alignment_sources = True)
