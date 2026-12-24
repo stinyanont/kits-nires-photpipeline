@@ -106,10 +106,84 @@ def makeBackground(image_cube):
 
     """
 
+def coarseAlignment(target_imgs, target_heads):
+    coarse_aligned = copy.deepcopy(target_imgs)
+    for i in range(target_imgs.shape[0]):  # range(phot_imgs.shape[0]):
+        driz = Drizzle(outwcs=WCS(target_heads[0]))
+        driz.add_image(target_imgs[i], WCS(target_heads[i]))
+        coarse_aligned[i] = driz.outsci
+    return coarse_aligned
+
+def fineAlignment(coarse_aligned, target_heads, bpm, corr_size = 100, source_select = False, plot = False):
+    """
+    Perform fine alignment using image registration around a user-selected source. 
+    Works on both point and extended sources. 
+    """
+    align_images = coarse_aligned.copy()
+    align_images[align_images < 0] = 0
+
+    mean, median, std = sigma_clipped_stats(coarse_aligned[0][~bpm])
+    # use bpm here
+    daofind = DAOStarFinder(fwhm=10, threshold=5 * std)
+    sources = daofind(coarse_aligned[0], mask=bpm).to_pandas().sort_values(by='flux', ascending=False)
+    # Ignore sources too close to edge
+    # DO TO, make sure this is in all the images!
+    sources = sources[(sources['xcentroid'] > 50) & (sources['xcentroid'] < 974) &
+                      (sources['ycentroid'] > 50) & (sources['ycentroid'] < 974)]
+    sources = sources.reset_index(drop=True)
+    if source_select:
+        plt.imshow(align_images[0], vmin=mean - 3 * std, vmax=mean + 3 * std)
+        for i, row in sources.head(20).iterrows():
+            source_aperture = CircularAperture((row.xcentroid, row.ycentroid), r=10)
+            source_aperture.plot(color='w', facecolor = 'None', lw=1)
+            plt.annotate(i, (row.xcentroid, row.ycentroid))
+        plt.show()
+        ref_id = int(input('Reference source for image alignment: '))
+    else: 
+        ref_id = 0 #just use the brightest thing 
+    ref_x, ref_y = int(sources.iloc[ref_id].xcentroid), int(sources.iloc[ref_id].ycentroid)
+    # ref_x, ref_y = int(sources.iloc[1].xcentroid), int(sources.iloc[1].ycentroid)
+    # corr_size = corr_size
+    for i in range(coarse_aligned.shape[0]):
+        xshift, yshift = image_registration.cross_correlation_shifts(
+            align_images[0][ref_y - corr_size: ref_y + corr_size, ref_x - corr_size: ref_x + corr_size],
+            align_images[i][ref_y - corr_size: ref_y + corr_size, ref_x - corr_size: ref_x + corr_size])
+        # print(xshift, yshift)
+        # plt.imshow(align_images[0], vmin=mean + 2 * std, vmax=mean + 6 * std)
+        # plt.figure()
+        # plt.imshow(align_images[i], vmin=mean + 2 * std, vmax=mean + 6 * std)
+        # plt.figure()
+        # plt.imshow(align_images[0][ref_y - corr_size: ref_y + corr_size, ref_x - corr_size: ref_x + corr_size], vmin=0, vmax=100)
+        if plot:
+            plt.figure()
+            plt.imshow(align_images[i][ref_y - corr_size: ref_y + corr_size, ref_x - corr_size: ref_x + corr_size], vmin=0, vmax=100)
+            plt.show()
+        print(i, xshift, yshift)
+        x_scale, y_scale = -1, -1
+        cosdec = np.cos(np.deg2rad(target_heads[0]['CRVAL2']))
+        # target_heads[i]['CRVAL1'] = target_heads[0]['CRVAL1'] + (
+        #         xshift * target_heads[0]['CD1_1'] * x_scale + yshift * target_heads[0][
+        #     'CD1_2'] * y_scale) / cosdec
+        # target_heads[i]['CRVAL2'] = target_heads[0]['CRVAL2'] + xshift * target_heads[0][
+        #     'CD2_1'] * x_scale + yshift * target_heads[0]['CD2_2'] * y_scale
+        #This version only drizzle using the final WCS. Don't double drizzle!
+        target_heads[i]['CRVAL1'] = target_heads[i]['CRVAL1'] + (
+                xshift * target_heads[i]['CD1_1'] * x_scale + yshift * target_heads[i][
+            'CD1_2'] * y_scale) / cosdec
+        target_heads[i]['CRVAL2'] = target_heads[i]['CRVAL2'] + xshift * target_heads[i][
+            'CD2_1'] * x_scale + yshift * target_heads[i]['CD2_2'] * y_scale
+        # orig_target_heads[i]['CRVAL1'] = orig_target_heads[i]['CRVAL1'] + (
+        #         xshift * orig_target_heads[i]['CD1_1'] * x_scale + yshift * orig_target_heads[i][
+        #     'CD1_2'] * y_scale) / cosdec
+        # orig_target_heads[i]['CRVAL2'] = orig_target_heads[i]['CRVAL2'] + xshift * orig_target_heads[i][
+        #     'CD2_1'] * x_scale + yshift * orig_target_heads[i]['CD2_2'] * y_scale
+    return target_heads
+
+
 
 def reduceNight(directory, write_flat=True, write_bkg=True,
                 write_flatten=True, write_bkg_sub=True,
-                verbose=True, alignment_method='image_registration'):
+                verbose=True, alignment_method='image_registration', select_fine_alignment_sources = True):
     """
     This is the main function used to reduce an entire night of data.
     Input:
@@ -382,72 +456,20 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
                 # target_aperture.plot(lw=4, color='r')
                 # plt.show()
 
-        # Use the CORRECTED WCS to align. This should be good enough for now.
+        # Use the CORRECTED WCS to align. This drizzled images are only used for fine alignment.
         print("Coarse Alignment using corrected WCS.")
-        coarse_aligned = copy.deepcopy(target_imgs)
-        for i in range(target_imgs.shape[0]):  # range(phot_imgs.shape[0]):
-            driz = Drizzle(outwcs=WCS(target_heads[0]))
-            driz.add_image(target_imgs[i], WCS(target_heads[i]))
-            coarse_aligned[i] = driz.outsci
+        coarse_aligned = coarseAlignment(target_imgs, target_heads)
 
-        orig_target_heads = deepcopy(target_heads)
+        # orig_target_heads = deepcopy(target_heads)
 
         # ##########FINE ALIGNMENT FROM OLD SCRIPT###################
         print("Fine Alignment.")
-        if alignment_method == 'image_registration':
-            # Align images using image_registration package around bright source
-            align_images = coarse_aligned.copy()
-            align_images[align_images < 0] = 0
+        #This step updates the wcs using image registration package to find fine offsets. 
+        target_heads = fineAlignment(coarse_aligned, target_heads, bpm,  source_select = select_fine_alignment_sources)
 
-            mean, median, std = sigma_clipped_stats(coarse_aligned[0][~bpm])
-            # use bpm here
-            daofind = DAOStarFinder(fwhm=10, threshold=5 * std)
-            sources = daofind(coarse_aligned[0], mask=bpm).to_pandas().sort_values(by='flux', ascending=False)
-            # Ignore sources too close to edge
-            sources = sources[(sources['xcentroid'] > 50) & (sources['xcentroid'] < 974) &
-                              (sources['ycentroid'] > 50) & (sources['ycentroid'] < 974)]
-            sources = sources.reset_index(drop=True)
-            plt.imshow(align_images[0], vmin=mean - 3 * std, vmax=mean + 3 * std)
-            for i, row in sources.head(20).iterrows():
-                source_aperture = CircularAperture((row.xcentroid, row.ycentroid), r=10)
-                source_aperture.plot(color='w', facecolor = 'None', lw=4)
-                plt.annotate(i, (row.xcentroid, row.ycentroid))
-            plt.show()
-            ref_id = int(input('Reference source for image alignment: '))
-            ref_x, ref_y = int(sources.iloc[ref_id].xcentroid), int(sources.iloc[ref_id].ycentroid)
-            # ref_x, ref_y = int(sources.iloc[1].xcentroid), int(sources.iloc[1].ycentroid)
-            corr_size = 100
-            for i in range(coarse_aligned.shape[0]):
-                xshift, yshift = image_registration.cross_correlation_shifts(
-                    align_images[0][ref_y - corr_size: ref_y + corr_size, ref_x - corr_size: ref_x + corr_size],
-                    align_images[i][ref_y - corr_size: ref_y + corr_size, ref_x - corr_size: ref_x + corr_size])
-                # print(xshift, yshift)
-                # plt.imshow(align_images[0], vmin=mean + 2 * std, vmax=mean + 6 * std)
-                # plt.figure()
-                # plt.imshow(align_images[i], vmin=mean + 2 * std, vmax=mean + 6 * std)
-                # plt.figure()
-                # plt.imshow(align_images[0][ref_y - corr_size: ref_y + corr_size, ref_x - corr_size: ref_x + corr_size], vmin=0, vmax=100)
-                plt.figure()
-                plt.imshow(align_images[i][ref_y - corr_size: ref_y + corr_size, ref_x - corr_size: ref_x + corr_size], vmin=0, vmax=100)
-                plt.show()
-                print(i, xshift, yshift)
-                x_scale, y_scale = -1, -1
-                cosdec = np.cos(np.deg2rad(target_heads[0]['CRVAL2']))
-                # target_heads[i]['CRVAL1'] = target_heads[0]['CRVAL1'] + (
-                #         xshift * target_heads[0]['CD1_1'] * x_scale + yshift * target_heads[0][
-                #     'CD1_2'] * y_scale) / cosdec
-                # target_heads[i]['CRVAL2'] = target_heads[0]['CRVAL2'] + xshift * target_heads[0][
-                #     'CD2_1'] * x_scale + yshift * target_heads[0]['CD2_2'] * y_scale
-                target_heads[i]['CRVAL1'] = target_heads[i]['CRVAL1'] + (
-                        xshift * target_heads[i]['CD1_1'] * x_scale + yshift * target_heads[i][
-                    'CD1_2'] * y_scale) / cosdec
-                target_heads[i]['CRVAL2'] = target_heads[i]['CRVAL2'] + xshift * target_heads[i][
-                    'CD2_1'] * x_scale + yshift * target_heads[i]['CD2_2'] * y_scale
-                orig_target_heads[i]['CRVAL1'] = orig_target_heads[i]['CRVAL1'] + (
-                        xshift * orig_target_heads[i]['CD1_1'] * x_scale + yshift * orig_target_heads[i][
-                    'CD1_2'] * y_scale) / cosdec
-                orig_target_heads[i]['CRVAL2'] = orig_target_heads[i]['CRVAL2'] + xshift * orig_target_heads[i][
-                    'CD2_1'] * x_scale + yshift * orig_target_heads[i]['CD2_2'] * y_scale
+        # if alignment_method == 'image_registration':
+            # Align images using image_registration package around bright source
+
 
                 # print(xshift, yshift)
                 # plt.figure()
@@ -558,7 +580,7 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
             # DO ALL, don't skip offsets != 0. 
             #To do: Use position offset from slit instead, or PIX somewhere away from the slit 
             # if offsets[i] != 0: 
-            wcs = WCS(orig_target_heads[i])
+            wcs = WCS(target_heads[i])
             slit_coord = wcs.pixel_to_world(*slit_centroid)
             ref_coord = slit_coord.directional_offset_by(head['ROTDEST'] * u.deg, (offsets[i] / 3600) * u.deg)
             sep, pa = ref_coord.separation(targ_coord).to(u.deg), ref_coord.position_angle(targ_coord).to(u.deg)
@@ -655,10 +677,12 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
 
         #Have to reset CRPIX to target_heads[0] as well?
 
-
+        #mask out the slit. 
         driz = Drizzle(outwcs=wcs)
-        for i in range(phot_imgs.shape[0]):
-            driz.add_image(target_imgs[i], WCS(target_heads[i]))
+        for i in range(target_imgs.shape[0]):
+            masked_im = np.ones(target_imgs[i].shape)
+            masked_im[386:542, 111:136] = 0
+            driz.add_image(target_imgs[i], WCS(target_heads[i]), inwht = masked_im)
 
         driz.write(f'{directory}/redux/combined/{target}.fits.gz')
 
@@ -678,6 +702,31 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
         #     pix_offset = np.array(pix_offset.split(' '))
         #     print(pix_offset)
 
+
+
+        ########################################SEPARATE THIS INTO A PHOTOMETRY ROUTINE
+
+def runPhotNight(directory):
+    # Reading in all files for  night
+    file_list = glob.glob(directory + '/redux/combined/*fits.gz')
+    file_list.sort()
+    file_list = np.array(file_list)
+    if len(file_list) == 0:
+        print('No FITS files found in the given path: %s' % directory)
+
+    if verbose:
+        print(file_list)
+    all_targets = []
+    print("Reading in files.")
+    for i, file in tqdm(enumerate(file_list), total=len(file_list)):
+        with fits.open(file) as hdu:
+            head = hdu[0].header
+        target = head['TARGNAME']
+        all_targets.append(target)
+    all_targets = np.array(all_targets)
+    #These should only be combined files. Check this!
+
+    for target in all_targets:
         # Fine adjustment of WCS
         #try:
         stack = fits.open(f'{directory}/redux/combined/{target}.fits.gz')
@@ -946,4 +995,4 @@ def reduceNight(directory, write_flat=True, write_bkg=True,
         # plt.show()
 if __name__ == "__main__":
     #reduce current path.
-    reduceNight('.', write_flat=True, write_flatten=True, write_bkg=True, write_bkg_sub=True)
+    reduceNight('.', write_flat=True, write_flatten=True, write_bkg=True, write_bkg_sub=True, select_fine_alignment_sources = True)
